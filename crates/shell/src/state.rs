@@ -407,8 +407,6 @@ pub enum Act {
     OpenPluginsDir,
     /// Rescan `%LOCALAPPDATA%\Smooth\plugins` immediately.
     RescanPlugins,
-    /// Toggle between the native heatmap view and the merged plugin view inside the GitHub panel.
-    GithubMergedView(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -742,9 +740,6 @@ pub struct State {
     pub plugins: Vec<(smooth_core::plugins::Id, Result<smooth_core::plugins::Manifest, String>)>,
     /// Latest JSON face (or error message) reported by each enabled plugin.
     pub faces: HashMap<smooth_core::plugins::Id, Result<smooth_core::plugins::Face, String>>,
-    /// When a plugin is merged into the built-in GitHub island: `true` shows the native heatmap,
-    /// `false` shows the plugin's active list view.
-    pub github_heatmap: bool,
     pub screen: ScreenTime,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
@@ -947,7 +942,6 @@ impl State {
             todos: vec![],
             plugins: vec![],
             faces: Default::default(),
-            github_heatmap: false,
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),

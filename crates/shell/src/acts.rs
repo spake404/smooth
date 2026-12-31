@@ -66,7 +66,6 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Plugin(..)
             | Act::PluginRestart(_)
             | Act::RescanPlugins
-            | Act::GithubMergedView(_)
     )
 }
 
@@ -776,19 +775,12 @@ impl App {
                 }
             }),
             Act::Plugin(id, row_id) => {
-                if self.st.merged_plugin(smooth_core::config::Island::Github) == Some(id) {
-                    self.st.github_heatmap = false;
-                }
                 self.plugins.click(id, &row_id);
                 self.dirty |= topic::PLUGINS | topic::GITHUB;
             }
             Act::PluginRestart(id) => {
                 self.plugins.restart(id, &mut self.st, &self.link);
                 self.dirty |= topic::PLUGINS | topic::GITHUB;
-            }
-            Act::GithubMergedView(heatmap) => {
-                self.st.github_heatmap = heatmap;
-                self.dirty |= topic::GITHUB | topic::PLUGINS | topic::VIEW;
             }
             Act::OpenPluginsDir => {
                 self.expect();

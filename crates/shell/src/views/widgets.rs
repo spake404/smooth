@@ -50,10 +50,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => match st.merged_plugin(Island::Github) {
                 None => (400.0, 260.0),
-                Some(_) if st.github_heatmap => (400.0, 260.0 + PLUGIN_ACTIONS),
                 Some(pid) => {
                     let rows = st.faces.get(&pid).and_then(|f| f.as_ref().ok()).map_or(PLUGIN_ROW * 2.0, |f| plugin_rows_height(f).max(PLUGIN_ROW));
-                    (400.0, (PAD * 2.0 + 30.0 + PLUGIN_ACTIONS + rows).min(max).min(520.0))
+                    let heat = if st.cfg.feeds.github.is_empty() || st.github.is_empty() { 140.0 } else { 188.0 };
+                    (400.0, (PAD * 2.0 + 30.0 + heat + PLUGIN_ACTIONS + rows).min(max).min(560.0))
                 }
             },
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
@@ -640,7 +640,8 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
     let profile = Act::Url(format!("https://github.com/{user}"));
-    if let Some(pid) = st.merged_plugin(Island::Github) {
+    let merged = st.merged_plugin(Island::Github);
+    if let Some(pid) = merged {
         let mut h = a.cut_top(24.0);
         a.cut_top(6.0);
         ui.icon_button(h.cut_right(26.0).center(24.0, 24.0), g::REFRESH, tr("Start again"), Act::PluginRestart(pid));
@@ -651,39 +652,6 @@ fn github(ui: &mut Ui, mut a: Rect) {
             ui.spot(ur, tr("Open profile"), 8.0, profile.clone());
         }
         ui.text("GitHub", h, 15.0, 600, c.text);
-
-        // Pinned top bar: native Heatmap button + up to 3 plugin quick-action tabs.
-        let bar = a.cut_top(32.0);
-        a.cut_top(8.0);
-        let plugin_actions = st.faces.get(&pid).and_then(|f| f.as_ref().ok()).map(|f| f.actions.as_slice()).unwrap_or(&[]);
-        let shown_actions = &plugin_actions[..plugin_actions.len().min(3)];
-        let cols = bar.columns(1 + shown_actions.len(), 8.0);
-        let heat_act = if st.github_heatmap && !user.is_empty() { profile.clone() } else { Act::GithubMergedView(true) };
-        let heat_glyph = if st.github_heatmap { Some(g::GLOBE) } else { None };
-        ui.button(cols[0], heat_glyph, tr("Heatmap"), Kind::Normal, heat_act);
-        for (act_item, r) in shown_actions.iter().zip(cols.into_iter().skip(1)) {
-            let act = if !act_item.url.is_empty() { Act::Url(act_item.url.clone()) } else { Act::Plugin(pid, act_item.id.clone()) };
-            let glyph = if st.github_heatmap { None } else { plugin_glyph(&act_item.icon) };
-            ui.button(r, glyph, &act_item.label, Kind::Normal, act);
-        }
-
-        if !st.github_heatmap {
-            match st.faces.get(&pid) {
-                Some(Ok(f)) if f.rows.is_empty() => {
-                    let msg = if f.text.is_empty() { tr("Nothing to show yet") } else { &f.text };
-                    ui.text(msg, a, 13.0, 400, c.dim);
-                }
-                Some(Ok(f)) => ui.out.body = Some((a, plugin_rows_height(f))),
-                Some(Err(why)) => {
-                    let foot = a.cut_bottom(34.0);
-                    a.cut_bottom(8.0);
-                    ui.para(if why.is_empty() { tr("It has ended") } else { why }, a, 12.5, c.dim);
-                    ui.button(foot, None, tr("Start again"), Kind::Normal, Act::PluginRestart(pid));
-                }
-                None => ui.text(tr("Nothing to show yet"), a, 13.0, 400, c.dim),
-            }
-            return;
-        }
     } else {
         if !user.is_empty() {
             // Also the way to see whether the name is right, as long as there is nothing else.
@@ -693,31 +661,67 @@ fn github(ui: &mut Ui, mut a: Rect) {
         title(ui, &mut a, "GitHub", user);
     }
     if user.is_empty() || st.github.is_empty() {
-        ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
-        ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
-        return;
-    }
-    let today = st.today();
-    let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
-    let row = a.cut_top(56.0).columns(4, 8.0);
-    let days = |n| plural(n, "day", "days");
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today").into(), sum(1)), (days(7), sum(7)), (days(30), sum(30)), (tr("Streak").into(), streak(st, today))]) {
-        ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 11.0, r.y + 7.0, r.w - 14.0, 24.0), 18.0, 600, c.text);
-        ui.text(&l, rect(r.x + 11.0, r.y + 31.0, r.w - 14.0, 16.0), 11.5, 400, c.dim);
-    }
-    a.cut_top(12.0);
-    let weeks = 24;
-    let first = today.week_start(st.first_day()).add(-(weeks - 1) * 7);
-    let cell = (a.w + 3.0) / weeks as f32;
-    for d in &st.github {
-        let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= today {
-            ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
+        let empty_h = if merged.is_some() { 140.0 } else { a.h };
+        let mut box_a = a.cut_top(empty_h);
+        ui.empty(rect(box_a.x, box_a.y, box_a.w, box_a.h - 42.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
+        ui.button(box_a.cut_bottom(34.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+        if merged.is_none() {
+            return;
+        }
+        a.cut_top(8.0);
+    } else {
+        let today = st.today();
+        let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
+        let row = a.cut_top(56.0).columns(4, 8.0);
+        let days = |n| plural(n, "day", "days");
+        for (r, (l, v)) in row.into_iter().zip([(tr("Today").into(), sum(1)), (days(7), sum(7)), (days(30), sum(30)), (tr("Streak").into(), streak(st, today))]) {
+            ui.card(r);
+            ui.text(&v.to_string(), rect(r.x + 11.0, r.y + 7.0, r.w - 14.0, 24.0), 18.0, 600, c.text);
+            ui.text(&l, rect(r.x + 11.0, r.y + 31.0, r.w - 14.0, 16.0), 11.5, 400, c.dim);
+        }
+        a.cut_top(12.0);
+        let weeks = 24;
+        let first = today.week_start(st.first_day()).add(-(weeks - 1) * 7);
+        let cell = (a.w + 3.0) / weeks as f32;
+        let grid = a.cut_top((7.0 * cell).ceil());
+        for d in &st.github {
+            let n = d.0.days() - first.days();
+            if n >= 0 && d.0 <= today {
+                ui.p.fill(rect(grid.x + (n / 7) as f32 * cell, grid.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
+            }
+        }
+        ui.spot(grid, tr("Open profile"), 6.0, profile).glow = None;
+        if merged.is_some() {
+            a.cut_top(12.0);
         }
     }
-    let area = rect(a.x, a.y, a.w, 7.0 * cell);
-    ui.spot(area, tr("Open profile"), 6.0, profile).glow = None;
+    if let Some(pid) = merged {
+        match st.faces.get(&pid) {
+            Some(Ok(f)) => {
+                if !f.actions.is_empty() {
+                    let bar = a.cut_top(32.0);
+                    a.cut_top(8.0);
+                    for (act_item, r) in f.actions.iter().zip(bar.columns(f.actions.len(), 8.0)) {
+                        let act = if !act_item.url.is_empty() { Act::Url(act_item.url.clone()) } else { Act::Plugin(pid, act_item.id.clone()) };
+                        ui.button(r, plugin_glyph(&act_item.icon), &act_item.label, Kind::Normal, act);
+                    }
+                }
+                if f.rows.is_empty() {
+                    let msg = if f.text.is_empty() { tr("Nothing to show yet") } else { &f.text };
+                    ui.text(msg, a, 13.0, 400, c.dim);
+                } else {
+                    ui.out.body = Some((a, plugin_rows_height(f)));
+                }
+            }
+            Some(Err(why)) => {
+                let foot = a.cut_bottom(34.0);
+                a.cut_bottom(8.0);
+                ui.para(if why.is_empty() { tr("It has ended") } else { why }, a, 12.5, c.dim);
+                ui.button(foot, None, tr("Start again"), Kind::Normal, Act::PluginRestart(pid));
+            }
+            None => ui.text(tr("Nothing to show yet"), a, 13.0, 400, c.dim),
+        }
+    }
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
@@ -879,7 +883,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         draw_plugin_rows(ui, a, *id);
         return;
     }
-    if *w == What::Widget(Island::Github) && !st.github_heatmap {
+    if *w == What::Widget(Island::Github) {
         if let Some(pid) = st.merged_plugin(Island::Github) {
             draw_plugin_rows(ui, a, pid);
         }
