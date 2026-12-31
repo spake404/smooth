@@ -227,9 +227,13 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    /// `plugin:<folder>`, one island per installed plugin.
+    #[serde(untagged)]
+    Plugin(crate::plugins::Id),
 }
 
 impl Island {
+    /// All built-in islands (plugins are listed separately).
     pub const ALL: &'static [Island] = &[
         Island::Status,
         Island::Pill,
@@ -1812,6 +1816,19 @@ mod tests {
         for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 8.0), ("'lots'", 8.0)] {
             assert_eq!(Config::parse(&format!("[bar]\ndistance = {raw}")).bar.distance, is, "distance = {raw}");
         }
+    }
+    #[test]
+    fn plugins_keep_their_place_on_the_bar() {
+        let c = Config::parse("[bar]\norder = [\"plugin:builds\", \"screen-time\", \"status\", \"pill\", \"apps\"]\nright = [\"plugin:github-notif\"]");
+        let builds = Island::Plugin(crate::plugins::Id::new("builds").unwrap());
+        let gh = Island::Plugin(crate::plugins::Id::new("github-notif").unwrap());
+        assert_eq!(c.bar.order[..2], [builds, Island::ScreenTime]);
+        assert_eq!(c.bar.right, [gh]);
+        assert_eq!(c.bar.zone(gh), Some(Zone::Right));
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert!(text.contains("\"plugin:builds\""), "{text}");
+        assert!(text.contains("\"plugin:github-notif\""), "{text}");
+        assert_eq!(Config::parse(&text), c);
     }
     #[test]
     fn the_tray_starts_next_to_the_clock() {

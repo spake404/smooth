@@ -151,6 +151,16 @@ pub fn draw(ui: &mut Ui, i: Island) {
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::Plugin(id) => {
+                let custom = st.faces.get(&id).and_then(|r| r.as_ref().ok()).map(|f| f.tooltip.as_str()).filter(|t| !t.is_empty());
+                if let Some(tip) = custom {
+                    Some(tip.to_string())
+                } else if upright {
+                    Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into())
+                } else {
+                    None
+                }
+            }
             Island::Pill if st.pill(ctx.monitor) != Pill::Idle => None,
             Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
             Island::Pill if upright => Some(s.detail.clone()),
@@ -225,6 +235,12 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
             all.join(comma())
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Plugin(id) => match st.faces.get(&id) {
+            Some(Ok(f)) if !f.tooltip.is_empty() => f.tooltip.clone(),
+            Some(Ok(f)) => f.text.clone(),
+            Some(Err(why)) => why.clone(),
+            None => String::new(),
+        },
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
             _ => resting(st),
@@ -259,7 +275,8 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::ShowDesktop => Some((super::settings::island_name(st, i), Act::ShowDesktop)),
+        Island::Plugin(_) => Some((super::settings::island_name(st, i), Act::Toggle(What::Widget(i)))),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
     }
 }
@@ -951,6 +968,46 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             return;
         }
+        Island::Plugin(id) => match st.faces.get(&id) {
+            Some(Ok(face)) => {
+                let has_icon = !face.icon.is_empty();
+                let has_text = !face.text.is_empty();
+                if has_icon {
+                    let mut chars = face.icon.chars();
+                    match (chars.next(), chars.next()) {
+                        (Some(ch), None) if ('\u{E000}'..='\u{F8FF}').contains(&ch) => f.icon(ch, 15.0, c.text),
+                        _ => f.text(&face.icon, 14.0, 400, c.text),
+                    }
+                }
+                if has_icon && has_text {
+                    f.step(6.0);
+                }
+                if has_text {
+                    f.text(&face.text, 13.0, 600, c.text);
+                }
+                if !has_icon && !has_text {
+                    f.icon(g::ISLANDS, 15.0, c.dim);
+                }
+                if face.badge {
+                    f.gap(if f.down { 3.0 } else { 6.0 });
+                    f.add(6.0, |ui, r| ui.p.fill(r.center(6.0, 6.0), 3.0, c.warn));
+                }
+            }
+            Some(Err(_)) => {
+                f.icon(g::INFO, 15.0, c.warn);
+                if !f.down {
+                    f.gap(6.0);
+                    f.text(&super::settings::island_name(st, i), 13.0, 500, c.dim);
+                }
+            }
+            None => {
+                f.icon(g::ISLANDS, 15.0, c.dim);
+                if !f.down {
+                    f.gap(6.0);
+                    f.text(&super::settings::island_name(st, i), 13.0, 500, c.dim);
+                }
+            }
+        },
         _ => {}
     }
     f.gap(after);

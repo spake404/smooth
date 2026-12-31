@@ -81,6 +81,7 @@ fn surface_no(s: Slot) -> usize {
         Slot::Sheet => 2,
         Slot::Pop => 3,
         Slot::Note => 4,
+        Slot::Bar(Island::Plugin(id)) => 5 + Island::ALL.len() + id.number(),
         Slot::Bar(i) => 5 + Island::ALL.iter().position(|x| *x == i).unwrap_or(0),
     }
 }
@@ -98,7 +99,11 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         2 => Slot::Sheet,
         3 => Slot::Pop,
         4 => Slot::Note,
-        n => Slot::Bar(*Island::ALL.get(n.checked_sub(5)?)?),
+        n => {
+            let k = n.checked_sub(5)?;
+            let island = Island::ALL.get(k).copied().or_else(|| smooth_core::plugins::Id::at(k.checked_sub(Island::ALL.len())?).map(Island::Plugin))?;
+            Slot::Bar(island)
+        }
     };
     let n = id & 0x3ffff;
     let place = match id >> 18 & 3 {

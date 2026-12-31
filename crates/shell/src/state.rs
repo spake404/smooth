@@ -399,6 +399,14 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    /// Click a row inside a plugin panel `(plugin_id, row_id)`.
+    Plugin(smooth_core::plugins::Id, String),
+    /// Restart an exited or failed plugin.
+    PluginRestart(smooth_core::plugins::Id),
+    /// Create if missing and open `%LOCALAPPDATA%\Smooth\plugins`.
+    OpenPluginsDir,
+    /// Rescan `%LOCALAPPDATA%\Smooth\plugins` immediately.
+    RescanPlugins,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -728,6 +736,10 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
+    /// Discovered plugins from `%LOCALAPPDATA%\Smooth\plugins\`.
+    pub plugins: Vec<(smooth_core::plugins::Id, Result<smooth_core::plugins::Manifest, String>)>,
+    /// Latest JSON face (or error message) reported by each enabled plugin.
+    pub faces: HashMap<smooth_core::plugins::Id, Result<smooth_core::plugins::Face, String>>,
     pub screen: ScreenTime,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
@@ -928,6 +940,8 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            plugins: vec![],
+            faces: Default::default(),
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),
@@ -1205,6 +1219,9 @@ impl State {
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
         self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+    }
+    pub fn plugin(&self, id: smooth_core::plugins::Id) -> Option<&smooth_core::plugins::Manifest> {
+        self.plugins.iter().find_map(|(k, v)| (*k == id).then_some(v.as_ref().ok()).flatten())
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

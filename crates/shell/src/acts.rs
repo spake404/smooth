@@ -63,6 +63,9 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Only(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
+            | Act::Plugin(..)
+            | Act::PluginRestart(_)
+            | Act::RescanPlugins
     )
 }
 
@@ -771,6 +774,25 @@ impl App {
                     util::run(&util::explorer(), "", false);
                 }
             }),
+            Act::Plugin(id, row_id) => self.plugins.click(id, &row_id),
+            Act::PluginRestart(id) => {
+                self.plugins.restart(id, &mut self.st, &self.link);
+                self.dirty |= topic::PLUGINS;
+            }
+            Act::OpenPluginsDir => {
+                self.expect();
+                self.close(false);
+                let tools = self.st.cfg.tools.clone();
+                let dir = crate::plugins::dir();
+                util::thread("open plugins", move || {
+                    let _ = std::fs::create_dir_all(&dir);
+                    launch(&tools, &dir.to_string_lossy());
+                });
+            }
+            Act::RescanPlugins => {
+                self.plugins.scan(&mut self.st, &self.link);
+                self.dirty |= topic::VIEW | topic::PLUGINS;
+            }
         }
         if done {
             self.leave_menu();

@@ -347,6 +347,7 @@ pub struct App {
     /// The taskbar of Explorer that knows of us.
     explorer: isize,
     rooms: taskbar::Rooms,
+    pub plugins: crate::plugins::Plugins,
     visible: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
@@ -565,6 +566,7 @@ impl App {
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            plugins: Default::default(),
             quit: false,
         };
         a.tidy();
@@ -592,6 +594,7 @@ impl App {
         // To the very end.
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
         a.watch_sources();
+        a.plugins.scan(&mut a.st, &a.link);
         a.refresh_apps();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
@@ -1951,6 +1954,11 @@ impl App {
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
+            Msg::Plugin(id, gen, ev) => {
+                if self.plugins.event(id, gen, ev, &mut self.st) {
+                    self.dirty |= topic::PLUGINS;
+                }
+            }
             Msg::Drives(d) => {
                 if self.st.drives != d {
                     self.st.drives = d;
@@ -2843,6 +2851,7 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                self.plugins.scan(&mut self.st, &self.link);
             }
             _ => {}
         }
@@ -3617,6 +3626,9 @@ impl App {
         if now.bar.zone(Island::Wallpaper).is_some() && was.bar.zone(Island::Wallpaper).is_none() {
             self.wallpaper();
         }
+        if was.bar.left != now.bar.left || was.bar.order != now.bar.order || was.bar.right != now.bar.right {
+            self.plugins.sync(&mut self.st, &self.link);
+        }
         self.dirty = topic::ALL;
     }
 
@@ -3632,6 +3644,11 @@ impl App {
     /// Take over what somebody else wrote into the settings file, and leave the file as it is. What was changed in the program
     /// and is not written yet comes first.
     fn reread(&mut self) {
+        let was_plugins = self.st.plugins.clone();
+        self.plugins.scan(&mut self.st, &self.link);
+        if self.st.plugins != was_plugins {
+            self.dirty |= topic::PLUGINS | topic::VIEW;
+        }
         let path = file(CONFIG);
         if self.unsaved.config || written(&path) == self.config_at {
             return;

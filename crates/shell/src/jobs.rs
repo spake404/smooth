@@ -139,6 +139,8 @@ pub enum Msg {
     Loaded(Option<Box<Config>>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
+    /// Output or exit event from a running external plugin `(id, generation, event)`.
+    Plugin(smooth_core::plugins::Id, u64, os::plugins::Event),
 }
 
 /// A way back to the interface's thread, which it wakes up.
