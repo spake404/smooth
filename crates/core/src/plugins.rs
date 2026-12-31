@@ -7,6 +7,7 @@ use std::sync::Mutex;
 static NAMES: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
 /// Serialized prefix in `config.toml`: `plugin:<folder>`.
 const PREFIX: &str = "plugin:";
+const MAX_ACTIONS: usize = 4;
 const MAX_ROWS: usize = 50;
 /// Maximum chart samples kept per row.
 const MAX_POINTS: usize = 120;
@@ -96,8 +97,22 @@ pub struct Face {
     pub tooltip: String,
     /// Optional amber attention dot on the bar island (e.g. unread items).
     pub badge: bool,
+    /// Optional quick-action buttons pinned at the top of the popup panel.
+    pub actions: Vec<Action>,
     #[serde(rename = "panel")]
     pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Action {
+    /// Optional single Segoe Fluent Icons glyph (`\u{E000}`..=`\u{F8FF}`).
+    pub icon: String,
+    pub label: String,
+    /// `http://` or `https://` URL opened on click.
+    pub url: String,
+    /// Action identifier sent back to the plugin on click.
+    pub id: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -119,6 +134,16 @@ pub fn face(line: &str) -> Option<Face> {
     clean(&mut f.icon, 4);
     clean(&mut f.text, 40);
     clean(&mut f.tooltip, 160);
+    f.actions.truncate(MAX_ACTIONS);
+    for a in &mut f.actions {
+        clean(&mut a.icon, 4);
+        clean(&mut a.label, 24);
+        clean(&mut a.id, 64);
+        if !safe_url(&a.url) {
+            a.url.clear();
+        }
+    }
+    f.actions.retain(|a| (!a.label.is_empty() || !a.icon.is_empty()) && (!a.url.is_empty() || !a.id.is_empty()));
     f.rows.truncate(MAX_ROWS);
     for r in &mut f.rows {
         clean(&mut r.title, 80);
@@ -185,9 +210,11 @@ mod tests {
 
     #[test]
     fn parses_face_and_sanitizes_urls_and_charts() {
-        let line = "\u{feff}{\"icon\":\"🔔\",\"text\":\"3\\nunread\",\"badge\":true,\"tooltip\":\"GitHub\",\"panel\":[{\"title\":\"PR #1\",\"sub\":\"open\",\"url\":\"https://github.com/a/b\"},{\"title\":\"Refresh\",\"id\":\"refresh\",\"chart\":[-1.0,0.5,2.0]}]}";
+        let line = "\u{feff}{\"icon\":\"🔔\",\"text\":\"3\\nunread\",\"badge\":true,\"tooltip\":\"GitHub\",\"actions\":[{\"icon\":\"\\uE73E\",\"label\":\"Read all\",\"id\":\"read\"},{\"label\":\"Bad\",\"url\":\"javascript:1\"}],\"panel\":[{\"title\":\"PR #1\",\"sub\":\"open\",\"url\":\"https://github.com/a/b\"},{\"title\":\"Refresh\",\"id\":\"refresh\",\"chart\":[-1.0,0.5,2.0]}]}";
         let f = face(line).unwrap();
         assert_eq!((f.icon.as_str(), f.text.as_str(), f.badge, f.tooltip.as_str()), ("🔔", "3 unread", true, "GitHub"));
+        assert_eq!(f.actions.len(), 1);
+        assert_eq!((f.actions[0].label.as_str(), f.actions[0].id.as_str()), ("Read all", "read"));
         assert_eq!(f.rows.len(), 2);
         assert_eq!(f.rows[0].url, "https://github.com/a/b");
         assert_eq!(f.rows[1].id, "refresh");

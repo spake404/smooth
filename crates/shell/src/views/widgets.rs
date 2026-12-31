@@ -18,6 +18,8 @@ const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One row of a plugin panel, without its chart.
 const PLUGIN_ROW: f32 = 48.0;
+/// Top quick-action bar in a plugin panel, when actions are present.
+const PLUGIN_ACTIONS: f32 = 40.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -50,8 +52,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Plugin(id) => {
-                let rows = st.faces.get(id).and_then(|f| f.as_ref().ok()).map_or(PLUGIN_ROW * 2.0, |f| plugin_rows_height(f).max(PLUGIN_ROW));
-                (360.0, (PAD * 2.0 + 30.0 + rows).min(max).min(520.0))
+                let (actions, rows) = st
+                    .faces
+                    .get(id)
+                    .and_then(|f| f.as_ref().ok())
+                    .map_or((0.0, PLUGIN_ROW * 2.0), |f| (if f.actions.is_empty() { 0.0 } else { PLUGIN_ACTIONS }, plugin_rows_height(f).max(PLUGIN_ROW)));
+                (360.0, (PAD * 2.0 + 30.0 + actions + rows).min(max).min(520.0))
             }
             Island::Tray => super::quick::tray_size(st, ctx),
             Island::Apps => {
@@ -182,11 +188,29 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.icon_button(h.cut_right(26.0).center(24.0, 24.0), g::REFRESH, tr("Start again"), Act::PluginRestart(id));
             ui.text(&super::settings::island_name(st, i), h, 15.0, 600, c.text);
             match st.faces.get(&id) {
-                Some(Ok(f)) if f.rows.is_empty() => {
-                    let msg = if f.text.is_empty() { tr("Nothing to show yet") } else { &f.text };
-                    ui.text(msg, a, 13.0, 400, c.dim);
+                Some(Ok(f)) => {
+                    if !f.actions.is_empty() {
+                        let bar = a.cut_top(32.0);
+                        a.cut_top(8.0);
+                        for (act_item, r) in f.actions.iter().zip(bar.columns(f.actions.len(), 8.0)) {
+                            let act = if !act_item.url.is_empty() { Act::Url(act_item.url.clone()) } else { Act::Plugin(id, act_item.id.clone()) };
+                            let glyph = {
+                                let mut chars = act_item.icon.chars();
+                                match (chars.next(), chars.next()) {
+                                    (Some(ch), None) if ('\u{E000}'..='\u{F8FF}').contains(&ch) => Some(ch),
+                                    _ => None,
+                                }
+                            };
+                            ui.button(r, glyph, &act_item.label, Kind::Normal, act);
+                        }
+                    }
+                    if f.rows.is_empty() {
+                        let msg = if f.text.is_empty() { tr("Nothing to show yet") } else { &f.text };
+                        ui.text(msg, a, 13.0, 400, c.dim);
+                    } else {
+                        ui.out.body = Some((a, plugin_rows_height(f)));
+                    }
                 }
-                Some(Ok(f)) => ui.out.body = Some((a, plugin_rows_height(f))),
                 Some(Err(why)) => {
                     let foot = a.cut_bottom(34.0);
                     a.cut_bottom(8.0);
