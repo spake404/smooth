@@ -966,3 +966,6 @@ Reload = Reload
 It has ended = It has ended
 Start again = Start again
 plugin.toml names no command = plugin.toml names no command
+Merge with built-in {} = Merge with built-in {}
+Show inside the built-in island, or as a separate island = Show inside the built-in island, or as a separate island
+Heatmap = Heatmap

@@ -70,6 +70,9 @@ pub struct Manifest {
     /// printing JSON lines; `> 0` runs `command` periodically and parses its stdout JSON.
     #[serde(default)]
     pub interval: u64,
+    /// Optional built-in widget island this plugin can merge into (e.g. `"github"`).
+    #[serde(default)]
+    pub merges: Option<crate::config::Island>,
 }
 
 /// Parse and validate `plugin.toml`.
@@ -77,6 +80,9 @@ pub fn manifest(id: Id, text: &str) -> Result<Manifest, String> {
     let mut m: Manifest = toml::from_str(text).map_err(|e| format!("plugin.toml: {}", e.message()))?;
     if m.command.first().is_none_or(|c| c.is_empty()) {
         return Err(tr("plugin.toml names no command").into());
+    }
+    if m.merges.is_some_and(|i| i.fixed() || matches!(i, crate::config::Island::Plugin(_) | crate::config::Island::Tray | crate::config::Island::ShowDesktop | crate::config::Island::Desktops)) {
+        m.merges = None;
     }
     clean(&mut m.name, 40);
     clean(&mut m.about, 120);

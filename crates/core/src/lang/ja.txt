@@ -961,3 +961,6 @@ Reload = 再読み込み
 It has ended = 終了しました
 Start again = 再起動
 plugin.toml names no command = plugin.toml にコマンドがありません
+Merge with built-in {} = 内蔵の {} と統合
+Show inside the built-in island, or as a separate island = 内蔵アイランドに統合するか、独立したプラグインとして表示
+Heatmap = ヒートマップ

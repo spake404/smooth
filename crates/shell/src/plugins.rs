@@ -15,6 +15,7 @@ pub fn dir() -> PathBuf {
 
 struct Running {
     manifest: Manifest,
+    merged: bool,
     handle: os::Plugin,
     gen: u64,
 }
@@ -51,25 +52,35 @@ impl Plugins {
         self.sync(st, link);
     }
 
-    /// Start enabled valid plugins and stop disabled/removed/changed ones.
+    /// Start enabled valid plugins (standalone or merged into an active built-in island)
+    /// and stop disabled/removed/changed ones.
     pub fn sync(&mut self, st: &mut State, link: &Link) {
-        let wanted: HashMap<Id, Manifest> = st
+        let mut wanted: HashMap<Id, (Manifest, bool)> = st
             .cfg
             .bar
             .islands()
             .filter_map(|i| match i {
-                Island::Plugin(id) => st.plugin(id).cloned().map(|m| (id, m)),
+                Island::Plugin(id) => st.plugin(id).cloned().map(|m| (id, (m, false))),
                 _ => None,
             })
             .collect();
+        for (id, entry) in &st.plugins {
+            if let Ok(m) = entry {
+                if let Some(target) = m.merges {
+                    if st.cfg.bar.is_merged(*id) && st.cfg.bar.zone(target).is_some() {
+                        wanted.insert(*id, (m.clone(), true));
+                    }
+                }
+            }
+        }
 
-        // Stop anything no longer enabled or whose manifest changed.
-        self.running.retain(|id, r| wanted.get(id).is_some_and(|m| *m == r.manifest));
+        // Stop anything no longer enabled or whose manifest or merge mode changed.
+        self.running.retain(|id, r| wanted.get(id).is_some_and(|(m, merged)| *m == r.manifest && *merged == r.merged));
         st.faces.retain(|id, _| wanted.contains_key(id));
 
-        for (id, manifest) in wanted {
+        for (id, (manifest, merged)) in wanted {
             if !self.running.contains_key(&id) {
-                self.start_one(id, manifest, st, link);
+                self.start_one(id, manifest, merged, st, link);
             }
         }
     }
@@ -79,20 +90,21 @@ impl Plugins {
         self.running.remove(&id);
         st.faces.remove(&id);
         if let Some(m) = st.plugin(id).cloned() {
-            self.start_one(id, m, st, link);
+            let merged = m.merges.is_some_and(|t| st.cfg.bar.is_merged(id) && st.cfg.bar.zone(t).is_some());
+            self.start_one(id, m, merged, st, link);
         }
     }
 
-    fn start_one(&mut self, id: Id, manifest: Manifest, st: &mut State, link: &Link) {
+    fn start_one(&mut self, id: Id, manifest: Manifest, merged: bool, st: &mut State, link: &Link) {
         self.next_gen += 1;
         let gen = self.next_gen;
         let folder = dir().join(id.name());
         let link = link.clone();
-        match os::start(folder, manifest.command.clone(), manifest.interval, move |ev| {
+        match os::start(folder, manifest.command.clone(), manifest.interval, merged, move |ev| {
             link.send(Msg::Plugin(id, gen, ev));
         }) {
             Ok(handle) => {
-                self.running.insert(id, Running { manifest, handle, gen });
+                self.running.insert(id, Running { manifest, merged, handle, gen });
             }
             Err(e) => {
                 st.faces.insert(id, Err(e.to_string()));

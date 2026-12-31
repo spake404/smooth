@@ -958,3 +958,6 @@ Reload = Neu laden
 It has ended = Wurde beendet
 Start again = Neu starten
 plugin.toml names no command = plugin.toml nennt keinen Befehl
+Merge with built-in {} = Mit {} zusammenführen
+Show inside the built-in island, or as a separate island = In der eingebauten Insel anzeigen oder als eigenes Plugin
+Heatmap = Heatmap

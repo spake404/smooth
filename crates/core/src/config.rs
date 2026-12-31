@@ -562,6 +562,9 @@ pub struct Bar {
     pub tray_hidden: Vec<String>,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
     pub tray_arrow: bool,
+    /// Plugins currently merged into their target built-in island instead of standing alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged_plugins: Vec<crate::plugins::Id>,
 }
 
 /// Where a screen differs from the others. What is not said here follows the settings for all of them.
@@ -622,6 +625,27 @@ impl Bar {
     /// Whether an island that is on the bar is on that of this screen too.
     pub fn is_on(&self, i: Island, screen: &str) -> bool {
         self.screens.get(screen).is_none_or(|s| !s.without.contains(&i))
+    }
+    pub fn is_merged(&self, id: crate::plugins::Id) -> bool {
+        self.merged_plugins.contains(&id)
+    }
+    /// Merge a plugin into its target built-in island, or separate it back into its own island.
+    pub fn set_merged(&mut self, id: crate::plugins::Id, target: Island, merged: bool) {
+        if merged {
+            if !self.merged_plugins.contains(&id) {
+                self.merged_plugins.push(id);
+            }
+            let prev_zone = self.zone(Island::Plugin(id));
+            self.put(Island::Plugin(id), None);
+            if self.zone(target).is_none() {
+                self.put(target, prev_zone.or(Some(Zone::Right)));
+            }
+        } else {
+            self.merged_plugins.retain(|x| *x != id);
+            if self.zone(Island::Plugin(id)).is_none() {
+                self.put(Island::Plugin(id), self.zone(target).or(Some(Zone::Right)));
+            }
+        }
     }
     /// The rows of the bar, in the order in which they are on the screen.
     pub const ZONES: [Zone; 3] = [Zone::Left, Zone::Middle, Zone::Right];
@@ -768,6 +792,11 @@ impl Bar {
             *keys = keys.iter().map(|k| lasting(k)).filter(|k| seen.insert(k.clone())).collect();
         }
         self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
+        let mut seen_merged = std::collections::HashSet::new();
+        self.merged_plugins.retain(|id| seen_merged.insert(*id));
+        for id in self.merged_plugins.clone() {
+            self.put(Island::Plugin(id), None);
+        }
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
@@ -1188,6 +1217,7 @@ impl Default for Bar {
             by_tray: vec![],
             tray_hidden: vec![],
             tray_arrow: false,
+            merged_plugins: vec![],
         }
     }
 }
@@ -1829,6 +1859,16 @@ mod tests {
         assert!(text.contains("\"plugin:builds\""), "{text}");
         assert!(text.contains("\"plugin:github-notif\""), "{text}");
         assert_eq!(Config::parse(&text), c);
+
+        let mut merged = c.clone();
+        let pid = crate::plugins::Id::new("github-notif").unwrap();
+        merged.bar.set_merged(pid, Island::Github, true);
+        assert!(merged.bar.is_merged(pid));
+        assert_eq!(merged.bar.zone(gh), None);
+        assert_eq!(merged.bar.zone(Island::Github), Some(Zone::Right));
+        merged.bar.set_merged(pid, Island::Github, false);
+        assert!(!merged.bar.is_merged(pid));
+        assert_eq!(merged.bar.zone(gh), Some(Zone::Right));
     }
     #[test]
     fn the_tray_starts_next_to_the_clock() {

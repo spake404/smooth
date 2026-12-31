@@ -150,7 +150,17 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
-            Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::ScreenTime if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
+            Island::Github => {
+                let merged_tip = st.merged_plugin(Island::Github).and_then(|pid| st.faces.get(&pid)).and_then(|r| r.as_ref().ok()).map(|f| f.tooltip.as_str()).filter(|t| !t.is_empty());
+                if let Some(tip) = merged_tip {
+                    Some(tip.to_string())
+                } else if upright {
+                    Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into())
+                } else {
+                    None
+                }
+            }
             Island::Plugin(id) => {
                 let custom = st.faces.get(&id).and_then(|r| r.as_ref().ok()).map(|f| f.tooltip.as_str()).filter(|t| !t.is_empty());
                 if let Some(tip) = custom {
@@ -935,6 +945,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (i, level) in week.into_iter().enumerate() {
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i < 6 { 3.0 } else { 0.0 });
+            }
+            if let Some(Ok(face)) = st.merged_plugin(Island::Github).and_then(|pid| st.faces.get(&pid)) {
+                if !face.text.is_empty() {
+                    f.gap(8.0);
+                    f.icon(g::BELL, 13.0, if face.badge { c.warn } else { c.dim });
+                    f.gap(3.0);
+                    f.text(&face.text, 12.5, 600, c.text);
+                } else if face.badge {
+                    f.gap(6.0);
+                    f.add(6.0, |ui, r| ui.p.fill(r.center(6.0, 6.0), 3.0, c.warn));
+                }
             }
         }
         // Only the app used most, and the hours above the minutes.

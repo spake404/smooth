@@ -961,3 +961,6 @@ Reload = 刷新
 It has ended = 插件已停止运行
 Start again = 重新启动
 plugin.toml names no command = plugin.toml 未指定启动命令
+Merge with built-in {} = 与原生 {} 组件合并
+Show inside the built-in island, or as a separate island = 合并到原生组件中显示，或作为独立插件分开显示
+Heatmap = 热力图

@@ -52,21 +52,21 @@ impl Drop for Plugin {
 
 /// Start a plugin. If `interval_secs == 0`, runs as a persistent streaming process;
 /// otherwise executes `command` immediately and every `interval_secs` seconds.
-pub fn start(dir: PathBuf, command: Vec<String>, interval_secs: u64, post: impl Fn(Event) + Send + 'static) -> Result<Plugin> {
+pub fn start(dir: PathBuf, command: Vec<String>, interval_secs: u64, merged: bool, post: impl Fn(Event) + Send + 'static) -> Result<Plugin> {
     let (tx, rx) = channel::<Control>();
     let job = Arc::new(job()?);
     let theirs = job.clone();
     if interval_secs == 0 {
-        thread("plugin", move || run_streaming(dir, command, theirs, rx, post));
+        thread("plugin", move || run_streaming(dir, command, merged, theirs, rx, post));
     } else {
         let period = Duration::from_secs(interval_secs.max(1));
-        thread("plugin poll", move || run_interval(dir, command, period, theirs, rx, post));
+        thread("plugin poll", move || run_interval(dir, command, period, merged, theirs, rx, post));
     }
     Ok(Plugin { tx, _job: job })
 }
 
-fn run_streaming(dir: PathBuf, command: Vec<String>, job: Arc<OwnedHandle>, rx: Receiver<Control>, post: impl Fn(Event) + Send + 'static) {
-    let (mut input, output) = match spawn_streaming(&dir, &command, &job) {
+fn run_streaming(dir: PathBuf, command: Vec<String>, merged: bool, job: Arc<OwnedHandle>, rx: Receiver<Control>, post: impl Fn(Event) + Send + 'static) {
+    let (mut input, output) = match spawn_streaming(&dir, &command, merged, &job) {
         Ok(x) => x,
         Err(e) => return post(Event::End(e.to_string())),
     };
@@ -87,10 +87,10 @@ fn run_streaming(dir: PathBuf, command: Vec<String>, job: Arc<OwnedHandle>, rx: 
     post(Event::End(last_words(&dir.join(ERRORS)).unwrap_or_default()));
 }
 
-fn run_interval(dir: PathBuf, command: Vec<String>, period: Duration, job: Arc<OwnedHandle>, rx: Receiver<Control>, post: impl Fn(Event) + Send + 'static) {
+fn run_interval(dir: PathBuf, command: Vec<String>, period: Duration, merged: bool, job: Arc<OwnedHandle>, rx: Receiver<Control>, post: impl Fn(Event) + Send + 'static) {
     let mut click_id: Option<String> = None;
     loop {
-        match run_once(&dir, &command, &job, click_id.as_deref()) {
+        match run_once(&dir, &command, merged, &job, click_id.as_deref()) {
             Ok(Some(line)) => post(Event::Line(line)),
             Ok(None) => {}
             Err(e) => post(Event::End(e)),
@@ -103,8 +103,8 @@ fn run_interval(dir: PathBuf, command: Vec<String>, period: Duration, job: Arc<O
     }
 }
 
-fn run_once(dir: &Path, command: &[String], job: &Arc<OwnedHandle>, click_id: Option<&str>) -> std::result::Result<Option<String>, String> {
-    let mut child = spawn_child(dir, command, job, Stdio::null(), click_id).map_err(|e| e.to_string())?;
+fn run_once(dir: &Path, command: &[String], merged: bool, job: &Arc<OwnedHandle>, click_id: Option<&str>) -> std::result::Result<Option<String>, String> {
+    let mut child = spawn_child(dir, command, merged, job, Stdio::null(), click_id).map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().unwrap();
     let mut buf = vec![];
     let _ = stdout.take(LINE).read_to_end(&mut buf);
@@ -119,16 +119,22 @@ fn run_once(dir: &Path, command: &[String], job: &Arc<OwnedHandle>, click_id: Op
     Ok(None)
 }
 
-fn spawn_streaming(dir: &Path, command: &[String], job: &Arc<OwnedHandle>) -> Result<(ChildStdin, ChildStdout)> {
-    let mut child = spawn_child(dir, command, job, Stdio::piped(), None)?;
+fn spawn_streaming(dir: &Path, command: &[String], merged: bool, job: &Arc<OwnedHandle>) -> Result<(ChildStdin, ChildStdout)> {
+    let mut child = spawn_child(dir, command, merged, job, Stdio::piped(), None)?;
     Ok((child.stdin.take().unwrap(), child.stdout.take().unwrap()))
 }
 
-fn spawn_child(dir: &Path, command: &[String], job: &Arc<OwnedHandle>, stdin: Stdio, click_id: Option<&str>) -> Result<Child> {
+fn spawn_child(dir: &Path, command: &[String], merged: bool, job: &Arc<OwnedHandle>, stdin: Stdio, click_id: Option<&str>) -> Result<Child> {
     let (name, args) = command.split_first().ok_or(std::io::ErrorKind::InvalidInput)?;
     let own = dir.join(name);
     let mut cmd = Command::new(if own.is_file() { own } else { name.into() });
-    cmd.args(args).current_dir(dir).stdin(stdin).stdout(Stdio::piped()).stderr(File::create(dir.join(ERRORS)).map_or(Stdio::null(), Into::into)).creation_flags(CREATE_NO_WINDOW.0);
+    cmd.args(args)
+        .current_dir(dir)
+        .env("SMOOTH_MERGED", if merged { "1" } else { "0" })
+        .stdin(stdin)
+        .stdout(Stdio::piped())
+        .stderr(File::create(dir.join(ERRORS)).map_or(Stdio::null(), Into::into))
+        .creation_flags(CREATE_NO_WINDOW.0);
     if let Some(id) = click_id {
         cmd.env("SMOOTH_CLICK", id);
     }
@@ -171,7 +177,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-plugin-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let (tx, rx) = channel();
-        let _p = start(dir.clone(), vec!["cmd".into(), "/C".into(), "echo".into(), "hello-stream".into()], 0, move |e| {
+        let _p = start(dir.clone(), vec!["cmd".into(), "/C".into(), "echo".into(), "hello-stream".into()], 0, false, move |e| {
             let _ = tx.send(e);
         })
         .unwrap();
@@ -185,7 +191,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("smooth-plugin-poll-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let (tx, rx) = channel();
-        let p = start(dir.clone(), vec!["cmd".into(), "/C".into(), "echo".into(), "hello-poll".into()], 60, move |e| {
+        let p = start(dir.clone(), vec!["cmd".into(), "/C".into(), "echo".into(), "hello-poll".into()], 60, false, move |e| {
             let _ = tx.send(e);
         })
         .unwrap();

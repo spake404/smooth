@@ -407,6 +407,8 @@ pub enum Act {
     OpenPluginsDir,
     /// Rescan `%LOCALAPPDATA%\Smooth\plugins` immediately.
     RescanPlugins,
+    /// Toggle between the native heatmap view and the merged plugin view inside the GitHub panel.
+    GithubMergedView(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -740,6 +742,9 @@ pub struct State {
     pub plugins: Vec<(smooth_core::plugins::Id, Result<smooth_core::plugins::Manifest, String>)>,
     /// Latest JSON face (or error message) reported by each enabled plugin.
     pub faces: HashMap<smooth_core::plugins::Id, Result<smooth_core::plugins::Face, String>>,
+    /// When a plugin is merged into the built-in GitHub island: `true` shows the native heatmap,
+    /// `false` shows the plugin's active list view.
+    pub github_heatmap: bool,
     pub screen: ScreenTime,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
@@ -942,6 +947,7 @@ impl State {
             todos: vec![],
             plugins: vec![],
             faces: Default::default(),
+            github_heatmap: false,
             stash: Default::default(),
             screen: Default::default(),
             habits: Default::default(),
@@ -1222,6 +1228,10 @@ impl State {
     }
     pub fn plugin(&self, id: smooth_core::plugins::Id) -> Option<&smooth_core::plugins::Manifest> {
         self.plugins.iter().find_map(|(k, v)| (*k == id).then_some(v.as_ref().ok()).flatten())
+    }
+    /// The active plugin merged into `target` (e.g. `Island::Github`), if any.
+    pub fn merged_plugin(&self, target: Island) -> Option<smooth_core::plugins::Id> {
+        self.plugins.iter().find_map(|(id, entry)| entry.as_ref().ok().filter(|m| m.merges == Some(target) && self.cfg.bar.is_merged(*id)).map(|_| *id))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

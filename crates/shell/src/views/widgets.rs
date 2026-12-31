@@ -48,7 +48,14 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
-            Island::Github => (400.0, 260.0),
+            Island::Github => match st.merged_plugin(Island::Github) {
+                None => (400.0, 260.0),
+                Some(_) if st.github_heatmap => (400.0, 260.0 + PLUGIN_ACTIONS),
+                Some(pid) => {
+                    let rows = st.faces.get(&pid).and_then(|f| f.as_ref().ok()).map_or(PLUGIN_ROW * 2.0, |f| plugin_rows_height(f).max(PLUGIN_ROW));
+                    (400.0, (PAD * 2.0 + 30.0 + PLUGIN_ACTIONS + rows).min(max).min(520.0))
+                }
+            },
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Plugin(id) => {
@@ -633,12 +640,58 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
     let profile = Act::Url(format!("https://github.com/{user}"));
-    if !user.is_empty() {
-        // Also the way to see whether the name is right, as long as there is nothing else.
-        let w = ui.p.measure(user, 12.5, 400) + 16.0;
-        ui.spot(rect(a.right() + 8.0 - w, a.y, w, 24.0), tr("Open profile"), 8.0, profile.clone());
+    if let Some(pid) = st.merged_plugin(Island::Github) {
+        let mut h = a.cut_top(24.0);
+        a.cut_top(6.0);
+        ui.icon_button(h.cut_right(26.0).center(24.0, 24.0), g::REFRESH, tr("Start again"), Act::PluginRestart(pid));
+        if !user.is_empty() {
+            let w = ui.p.measure(user, 12.5, 400) + 12.0;
+            let ur = h.cut_right(w);
+            ui.right(user, ur, 12.5, 400, c.dim);
+            ui.spot(ur, tr("Open profile"), 8.0, profile.clone());
+        }
+        ui.text("GitHub", h, 15.0, 600, c.text);
+
+        // Pinned top bar: native Heatmap button + up to 3 plugin quick-action tabs.
+        let bar = a.cut_top(32.0);
+        a.cut_top(8.0);
+        let plugin_actions = st.faces.get(&pid).and_then(|f| f.as_ref().ok()).map(|f| f.actions.as_slice()).unwrap_or(&[]);
+        let shown_actions = &plugin_actions[..plugin_actions.len().min(3)];
+        let cols = bar.columns(1 + shown_actions.len(), 8.0);
+        let heat_act = if st.github_heatmap && !user.is_empty() { profile.clone() } else { Act::GithubMergedView(true) };
+        let heat_glyph = if st.github_heatmap { Some(g::GLOBE) } else { None };
+        ui.button(cols[0], heat_glyph, tr("Heatmap"), Kind::Normal, heat_act);
+        for (act_item, r) in shown_actions.iter().zip(cols.into_iter().skip(1)) {
+            let act = if !act_item.url.is_empty() { Act::Url(act_item.url.clone()) } else { Act::Plugin(pid, act_item.id.clone()) };
+            let glyph = if st.github_heatmap { None } else { plugin_glyph(&act_item.icon) };
+            ui.button(r, glyph, &act_item.label, Kind::Normal, act);
+        }
+
+        if !st.github_heatmap {
+            match st.faces.get(&pid) {
+                Some(Ok(f)) if f.rows.is_empty() => {
+                    let msg = if f.text.is_empty() { tr("Nothing to show yet") } else { &f.text };
+                    ui.text(msg, a, 13.0, 400, c.dim);
+                }
+                Some(Ok(f)) => ui.out.body = Some((a, plugin_rows_height(f))),
+                Some(Err(why)) => {
+                    let foot = a.cut_bottom(34.0);
+                    a.cut_bottom(8.0);
+                    ui.para(if why.is_empty() { tr("It has ended") } else { why }, a, 12.5, c.dim);
+                    ui.button(foot, None, tr("Start again"), Kind::Normal, Act::PluginRestart(pid));
+                }
+                None => ui.text(tr("Nothing to show yet"), a, 13.0, 400, c.dim),
+            }
+            return;
+        }
+    } else {
+        if !user.is_empty() {
+            // Also the way to see whether the name is right, as long as there is nothing else.
+            let w = ui.p.measure(user, 12.5, 400) + 16.0;
+            ui.spot(rect(a.right() + 8.0 - w, a.y, w, 24.0), tr("Open profile"), 8.0, profile.clone());
+        }
+        title(ui, &mut a, "GitHub", user);
     }
-    title(ui, &mut a, "GitHub", user);
     if user.is_empty() || st.github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
@@ -823,34 +876,12 @@ pub fn body(ui: &mut Ui, w: &What) {
         return more_apps(ui);
     }
     if let What::Widget(Island::Plugin(id)) = w {
-        let Some(Ok(f)) = st.faces.get(id) else { return };
-        for row in &f.rows {
-            let r = a.cut_top(PLUGIN_ROW + plugin_chart_height(row));
-            let act = match (row.url.is_empty(), row.id.is_empty()) {
-                (false, _) => Act::Url(row.url.clone()),
-                (true, false) => Act::Plugin(*id, row.id.clone()),
-                (true, true) => Act::None,
-            };
-            if !matches!(act, Act::None) {
-                ui.spot(r, &row.title, 12.0, act).detail = row.sub.clone();
-            }
-            let mut q = r.inset(8.0, 6.0);
-            let mut chart = q.cut_bottom(plugin_chart_height(row));
-            if let [v] = row.chart[..] {
-                let bar = chart.cut_bottom(7.0);
-                ui.p.fill(bar, 3.5, ui.c.track);
-                if v > 0.0 {
-                    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(7.0), bar.h), 3.5, ui.c.accent);
-                }
-            } else if row.chart.len() > 1 {
-                ui.p.chart(chart.inset(0.0, 4.0), &row.chart, 2.0, ui.c.accent, true);
-            }
-            if row.sub.is_empty() {
-                ui.text(&row.title, q, 13.0, 400, ui.c.text);
-            } else {
-                ui.text(&row.title, rect(q.x, q.y, q.w, 19.0), 13.0, 400, ui.c.text);
-                ui.text(&row.sub, rect(q.x, q.y + 19.0, q.w, 17.0), 12.0, 400, ui.c.dim);
-            }
+        draw_plugin_rows(ui, a, *id);
+        return;
+    }
+    if *w == What::Widget(Island::Github) && !st.github_heatmap {
+        if let Some(pid) = st.merged_plugin(Island::Github) {
+            draw_plugin_rows(ui, a, pid);
         }
         return;
     }
@@ -866,6 +897,46 @@ pub fn body(ui: &mut Ui, w: &What) {
             }
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
+        }
+    }
+}
+
+fn plugin_glyph(icon: &str) -> Option<char> {
+    let mut chars = icon.chars();
+    match (chars.next(), chars.next()) {
+        (Some(ch), None) if ('\u{E000}'..='\u{F8FF}').contains(&ch) => Some(ch),
+        _ => None,
+    }
+}
+
+fn draw_plugin_rows(ui: &mut Ui, mut a: Rect, id: smooth_core::plugins::Id) {
+    let Some(Ok(f)) = ui.st.faces.get(&id) else { return };
+    for row in &f.rows {
+        let r = a.cut_top(PLUGIN_ROW + plugin_chart_height(row));
+        let act = match (row.url.is_empty(), row.id.is_empty()) {
+            (false, _) => Act::Url(row.url.clone()),
+            (true, false) => Act::Plugin(id, row.id.clone()),
+            (true, true) => Act::None,
+        };
+        if !matches!(act, Act::None) {
+            ui.spot(r, &row.title, 12.0, act).detail = row.sub.clone();
+        }
+        let mut q = r.inset(8.0, 6.0);
+        let mut chart = q.cut_bottom(plugin_chart_height(row));
+        if let [v] = row.chart[..] {
+            let bar = chart.cut_bottom(7.0);
+            ui.p.fill(bar, 3.5, ui.c.track);
+            if v > 0.0 {
+                ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(7.0), bar.h), 3.5, ui.c.accent);
+            }
+        } else if row.chart.len() > 1 {
+            ui.p.chart(chart.inset(0.0, 4.0), &row.chart, 2.0, ui.c.accent, true);
+        }
+        if row.sub.is_empty() {
+            ui.text(&row.title, q, 13.0, 400, ui.c.text);
+        } else {
+            ui.text(&row.title, rect(q.x, q.y, q.w, 19.0), 13.0, 400, ui.c.text);
+            ui.text(&row.sub, rect(q.x, q.y + 19.0, q.w, 17.0), 12.0, 400, ui.c.dim);
         }
     }
 }

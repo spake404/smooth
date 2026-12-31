@@ -961,3 +961,6 @@ Reload = 重新整理
 It has ended = 外掛已停止執行
 Start again = 重新啟動
 plugin.toml names no command = plugin.toml 未指定啟動命令
+Merge with built-in {} = 與原生 {} 元件合併
+Show inside the built-in island, or as a separate island = 合併到原生元件中顯示，或作為獨立外掛分開顯示
+Heatmap = 熱力圖

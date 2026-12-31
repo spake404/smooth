@@ -959,3 +959,6 @@ Reload = Обновить
 It has ended = Работа завершена
 Start again = Запустить снова
 plugin.toml names no command = В plugin.toml не указана команда
+Merge with built-in {} = Объединить с {}
+Show inside the built-in island, or as a separate island = Показывать внутри встроенного модуля или отдельно
+Heatmap = График

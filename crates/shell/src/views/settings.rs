@@ -834,20 +834,28 @@ fn islands(l: &mut List) {
             let i = Island::Plugin(*id);
             match entry {
                 Ok(m) => {
-                    let now = cfg.bar.zone(i);
-                    let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
-                    let places: Vec<_> = places
-                        .iter()
-                        .map(|(name, z)| {
-                            (*name, now == *z, {
-                                let z = *z;
-                                Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change
+                    let merged = m.merges.is_some() && cfg.bar.is_merged(*id);
+                    if !merged {
+                        let now = cfg.bar.zone(i);
+                        let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
+                        let places: Vec<_> = places
+                            .iter()
+                            .map(|(name, z)| {
+                                (*name, now == *z, {
+                                    let z = *z;
+                                    Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change
+                                })
                             })
-                        })
-                        .collect();
-                    let room = l.room(i);
-                    let sub = if !room.is_empty() { room } else { m.about.as_str() };
-                    l.pick(&m.name, sub, &places);
+                            .collect();
+                        let room = l.room(i);
+                        let sub = if !room.is_empty() { room } else { m.about.as_str() };
+                        l.pick(&m.name, sub, &places);
+                    }
+                    if let Some(target) = m.merges {
+                        let pid = *id;
+                        let title = tr("Merge with built-in {}").replace("{}", &island_name(st, target));
+                        l.switch(&title, tr("Show inside the built-in island, or as a separate island"), merged, Act::Set(Rc::new(move |c| c.bar.set_merged(pid, target, !merged))));
+                    }
                 }
                 Err(why) => {
                     l.warn = true;
