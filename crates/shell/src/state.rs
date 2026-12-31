@@ -1224,7 +1224,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !matches!(*i, Island::Plugin(id) if self.plugin(id).is_some_and(|m| m.merges.is_some()) && self.cfg.bar.is_merged(id)))
     }
     pub fn plugin(&self, id: smooth_core::plugins::Id) -> Option<&smooth_core::plugins::Manifest> {
         self.plugins.iter().find_map(|(k, v)| (*k == id).then_some(v.as_ref().ok()).flatten())

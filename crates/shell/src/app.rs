@@ -3626,7 +3626,7 @@ impl App {
         if now.bar.zone(Island::Wallpaper).is_some() && was.bar.zone(Island::Wallpaper).is_none() {
             self.wallpaper();
         }
-        if was.bar.left != now.bar.left || was.bar.order != now.bar.order || was.bar.right != now.bar.right || was.bar.merged_plugins != now.bar.merged_plugins {
+        if was.bar.left != now.bar.left || was.bar.order != now.bar.order || was.bar.right != now.bar.right || was.bar.separate_plugins != now.bar.separate_plugins {
             self.plugins.sync(&mut self.st, &self.link);
         }
         self.dirty = topic::ALL;

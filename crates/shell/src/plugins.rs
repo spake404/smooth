@@ -60,7 +60,7 @@ impl Plugins {
             .bar
             .islands()
             .filter_map(|i| match i {
-                Island::Plugin(id) => st.plugin(id).cloned().map(|m| (id, (m, false))),
+                Island::Plugin(id) => st.plugin(id).filter(|m| m.merges.is_none() || !st.cfg.bar.is_merged(id)).cloned().map(|m| (id, (m, false))),
                 _ => None,
             })
             .collect();
