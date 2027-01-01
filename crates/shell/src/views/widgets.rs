@@ -18,8 +18,6 @@ const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
 /// One row of a plugin panel, without its chart.
 const PLUGIN_ROW: f32 = 48.0;
-/// Top quick-action bar in a plugin panel, when actions are present.
-const PLUGIN_ACTIONS: f32 = 40.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -50,22 +48,11 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => match st.merged_plugin(Island::Github) {
                 None => (400.0, 260.0),
-                Some(pid) => {
-                    let rows = st.faces.get(&pid).and_then(|f| f.as_ref().ok()).map_or(PLUGIN_ROW * 2.0, |f| plugin_rows_height(f).max(PLUGIN_ROW));
-                    let heat = if st.cfg.feeds.github.is_empty() || st.github.is_empty() { 140.0 } else { 188.0 };
-                    (400.0, (PAD * 2.0 + 30.0 + heat + PLUGIN_ACTIONS + rows).min(max).min(560.0))
-                }
+                Some(_) => (400.0, 500.0f32.min(max)),
             },
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
-            Island::Plugin(id) => {
-                let (actions, rows) = st
-                    .faces
-                    .get(id)
-                    .and_then(|f| f.as_ref().ok())
-                    .map_or((0.0, PLUGIN_ROW * 2.0), |f| (if f.actions.is_empty() { 0.0 } else { PLUGIN_ACTIONS }, plugin_rows_height(f).max(PLUGIN_ROW)));
-                (360.0, (PAD * 2.0 + 30.0 + actions + rows).min(max).min(520.0))
-            }
+            Island::Plugin(_) => (360.0, 440.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);

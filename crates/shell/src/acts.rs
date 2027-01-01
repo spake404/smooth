@@ -776,7 +776,6 @@ impl App {
             }),
             Act::Plugin(id, row_id) => {
                 self.plugins.click(id, &row_id);
-                self.dirty |= topic::PLUGINS | topic::GITHUB;
             }
             Act::PluginRestart(id) => {
                 self.plugins.restart(id, &mut self.st, &self.link);
